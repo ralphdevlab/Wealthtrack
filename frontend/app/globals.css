@@ -1,27 +1,125 @@
 @import "tailwindcss";
 
-:root {
-  --background: #f7f9fc;
-  --foreground: #1a1a1a;
+/*
+ * Design tokens. Components use these names (bg-canvas, text-brand-700,
+ * border-line, text-gain...) instead of raw hex values, so the palette lives
+ * in one place.
+ *
+ * Color roles:
+ *   brand    — trust blue for navigation and primary actions
+ *   gain/loss — reserved for money going up or down, never for buttons
+ */
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #f1f5fb;
+  --color-surface: #ffffff;
+  --color-line: #dce7f5;
+
+  --color-brand-50: #e6f1fb;
+  --color-brand-200: #b5d4f4;
+  --color-brand-500: #378add;
+  --color-brand-600: #2470c0;
+  --color-brand-700: #185fa5;
+
+  --color-gain: #3b6d11;
+  --color-gain-strong: #27500a;
+  --color-gain-bg: #eaf3de;
+  --color-gain-line: #c0dd97;
+  --color-loss: #c62828;
+  --color-loss-bg: #fdecec;
+  --color-loss-line: #f5c2c2;
+
+  /* Strong custom curves; built-in CSS easings feel weak */
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--color-canvas);
+  color: #1a1a1a;
+  font-family: var(--font-sans);
 }
 
+/* Money columns don't jiggle as digits change */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Every pressable element confirms the press */
+.press {
+  transition-property: transform, background-color, border-color, color, opacity;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out-strong);
+}
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Card entrance on first load */
 @keyframes fade-in-up {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+}
+.animate-fade-in-up {
+  animation: fade-in-up 300ms var(--ease-out-strong) both;
+}
+
+/* Dialogs: fade + slight scale from center (modals aren't anchored to a trigger) */
+.dialog-backdrop {
+  opacity: 1;
+  transition: opacity 200ms ease;
+  @starting-style {
+    opacity: 0;
+  }
+}
+.dialog-panel {
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 200ms var(--ease-out-strong), transform 200ms var(--ease-out-strong);
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.96);
   }
 }
 
-.animate-fade-in-up {
-  animation: fade-in-up 0.4s ease-out both;
+/* Autocomplete list grows from the input it belongs to */
+.popover-enter {
+  transform-origin: top center;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 150ms var(--ease-out-strong), transform 150ms var(--ease-out-strong);
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+/* Reduced motion: keep fades that aid comprehension, drop movement */
+@media (prefers-reduced-motion: reduce) {
+  .press:active:not(:disabled) {
+    transform: none;
+  }
+  .animate-fade-in-up {
+    animation: fade-only 200ms ease both;
+  }
+  .dialog-panel,
+  .popover-enter {
+    transform: none;
+    @starting-style {
+      transform: none;
+    }
+  }
+  .drawer {
+    transition-duration: 0ms !important;
+  }
+}
+
+@keyframes fade-only {
+  from {
+    opacity: 0;
+  }
 }

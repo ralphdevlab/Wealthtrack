@@ -3,7 +3,16 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { fetchResilient } from "../lib/fetchResilient";
+import { SpinnerIcon } from "../components/Icons";
+
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
+
+const inputClass =
+  "mt-1 w-full rounded-lg border border-gray-300 bg-surface px-3 py-2.5 text-base sm:text-sm " +
+  "transition-[border-color,box-shadow] duration-150 " +
+  "focus:border-brand-500 focus:outline-none focus:ring-3 focus:ring-brand-500/20";
+
+const labelClass = "text-xs font-medium text-gray-600";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -19,25 +28,23 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [wakingUp, setWakingUp] = useState(false);
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     setError("");
 
-    // Validation
     if (!email || !password) {
-      setError("Email and password are required");
+      setError("Email and password are required.");
       return;
     }
     if (isSignup && (!firstName || !lastName)) {
-      setError("Please enter your first and last name");
+      setError("Please enter your first and last name.");
       return;
     }
 
     setLoading(true);
 
     const endpoint = isSignup ? "register" : "login";
-    const body = isSignup
-      ? { email, password, firstName, lastName }
-      : { email, password };
+    const body = isSignup ? { email, password, firstName, lastName } : { email, password };
 
     try {
       const res = await fetchResilient(
@@ -56,7 +63,7 @@ export default function LoginPage() {
 
       if (!res.ok) {
         const text = await res.text();
-        setError(text || (isSignup ? "Could not create account" : "Invalid email or password"));
+        setError(text || (isSignup ? "Could not create your account." : "Invalid email or password."));
         setLoading(false);
         return;
       }
@@ -67,103 +74,108 @@ export default function LoginPage() {
       localStorage.setItem("token", data.token);
       localStorage.setItem("firstName", data.firstName);
 
-      // Go to dashboard
       router.push("/");
     } catch {
       setWakingUp(false);
-      setError("Couldn't reach the server — please try again in a moment.");
+      setError("Couldn't reach the server. Please try again in a moment.");
     }
     setLoading(false);
   };
 
   return (
-    <div className="min-h-screen bg-[#f7f9fc] flex items-center justify-center p-4">
-      <div className="bg-white border border-gray-200 rounded-2xl p-8 w-full max-w-sm">
-
-        {/* Logo / title */}
+    <main className="flex min-h-dvh items-center justify-center bg-canvas p-4">
+      <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-8 shadow-sm">
         <div className="mb-6">
-          <div className="text-xl font-semibold text-[#27500A] mb-1">WealthTrack</div>
-          <div className="text-sm text-gray-500">
-            {isSignup ? "Create your account" : "Welcome back"}
-          </div>
+          <div className="mb-1 text-xl font-semibold text-brand-700">WealthTrack</div>
+          <h1 className="text-sm text-gray-600">{isSignup ? "Create your account" : "Welcome back"}</h1>
         </div>
 
-        <div className="space-y-3">
-          {/* Signup-only fields */}
+        {/* A real <form> so Enter submits and password managers recognize the fields */}
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           {isSignup && (
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs text-gray-500 uppercase tracking-wide">First name</label>
+                <label htmlFor="first-name" className={labelClass}>First name</label>
                 <input
+                  id="first-name"
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 mt-1 text-sm focus:outline-none focus:border-[#639922]"
+                  autoComplete="given-name"
+                  className={inputClass}
                 />
               </div>
               <div>
-                <label className="text-xs text-gray-500 uppercase tracking-wide">Last name</label>
+                <label htmlFor="last-name" className={labelClass}>Last name</label>
                 <input
+                  id="last-name"
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 mt-1 text-sm focus:outline-none focus:border-[#639922]"
+                  autoComplete="family-name"
+                  className={inputClass}
                 />
               </div>
             </div>
           )}
 
           <div>
-            <label className="text-xs text-gray-500 uppercase tracking-wide">Email</label>
+            <label htmlFor="email" className={labelClass}>Email</label>
             <input
+              id="email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 mt-1 text-sm focus:outline-none focus:border-[#639922]"
+              autoComplete="email"
+              inputMode="email"
+              className={inputClass}
             />
           </div>
 
           <div>
-            <label className="text-xs text-gray-500 uppercase tracking-wide">Password</label>
+            <label htmlFor="password" className={labelClass}>Password</label>
             <input
+              id="password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 mt-1 text-sm focus:outline-none focus:border-[#639922]"
+              autoComplete={isSignup ? "new-password" : "current-password"}
+              className={inputClass}
             />
           </div>
 
           {wakingUp && (
-            <div className="flex items-center gap-3 bg-[#E6F1FB] border border-[#B5D4F4] text-[#185FA5] rounded-lg px-3 py-2.5 text-sm">
-              <svg className="animate-spin h-4 w-4 flex-shrink-0" viewBox="0 0 24 24" fill="none">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-              </svg>
-              Waking up the server, this can take up to a minute…
+            <div role="status" className="flex items-center gap-3 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2.5 text-sm text-brand-700">
+              <SpinnerIcon className="flex-shrink-0" />
+              Waking up the server. This can take up to a minute.
             </div>
           )}
 
-          {error && <div className="text-sm text-red-600">{error}</div>}
+          {error && (
+            <p role="alert" className="text-sm text-loss">
+              {error}
+            </p>
+          )}
 
           <button
-            onClick={handleSubmit}
+            type="submit"
             disabled={loading}
-            className="w-full bg-[#639922] text-white rounded-lg py-2.5 text-sm font-medium hover:bg-[#557f1d] transition-colors disabled:opacity-50"
+            className="press inline-flex w-full items-center justify-center gap-2 rounded-lg bg-brand-700 py-2.5 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
           >
-            {loading ? "Please wait..." : isSignup ? "Create account" : "Log in"}
+            {loading && <SpinnerIcon />}
+            {loading ? "Please wait…" : isSignup ? "Create account" : "Log in"}
           </button>
-        </div>
+        </form>
 
-        {/* Toggle */}
-        <div className="mt-5 text-center text-sm text-gray-500">
+        <div className="mt-5 text-center text-sm text-gray-600">
           {isSignup ? "Already have an account?" : "Don't have an account?"}
           <button
+            type="button"
             onClick={() => { setIsSignup(!isSignup); setError(""); }}
-            className="ml-1 text-[#185FA5] font-medium hover:underline"
+            className="ml-1 rounded font-medium text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-brand-500"
           >
             {isSignup ? "Log in" : "Sign up"}
           </button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
