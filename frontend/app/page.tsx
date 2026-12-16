@@ -1,20 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import { useRouter } from "next/navigation";
 import { fetchResilient } from "./lib/fetchResilient";
-import { DashboardSkeleton, InsightsSkeleton } from "./components/Skeletons";
+import { DashboardSkeleton } from "./components/Skeletons";
 import { useCountUp } from "./components/CountUp";
 import Modal from "./components/Modal";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  GridIcon,
+  ListIcon,
   MenuIcon,
   PlusIcon,
+  RefreshIcon,
   SparklesIcon,
   SpinnerIcon,
   TrashIcon,
+  TrendIcon,
 } from "./components/Icons";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
@@ -101,6 +104,8 @@ export default function Dashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [wakingUp, setWakingUp] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [today, setToday] = useState("");
+  const [greeting, setGreeting] = useState("Welcome back");
 
   // Form fields
   const [ticker, setTicker] = useState("");
@@ -151,6 +156,12 @@ export default function Dashboard() {
       }
 
       setUserName(localStorage.getItem("firstName") || "");
+      // Date and time-of-day greeting are set here (client only) so the
+      // server-rendered HTML never disagrees with the browser's clock.
+      const now = new Date();
+      setToday(now.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }));
+      const hour = now.getHours();
+      setGreeting(hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening");
       const portfolios = await res.json();
 
       if (!portfolios || portfolios.length === 0) {
@@ -213,6 +224,10 @@ export default function Dashboard() {
       })
       .catch(() => setLoading(false));
 
+    loadInsights(pid);
+  };
+
+  const loadInsights = (pid: number) => {
     setInsightLoading(true);
     fetch(`${API}/api/portfolios/${pid}/insights`, {
       headers: getAuthHeaders(),
@@ -403,13 +418,43 @@ export default function Dashboard() {
   const best = holdings.length ? [...holdings].sort((a, b) => b.gainLossPercent - a.gainLossPercent)[0] : null;
   const worst = holdings.length ? [...holdings].sort((a, b) => a.gainLossPercent - b.gainLossPercent)[0] : null;
 
-  const allocationSummary = holdings
-    .map((h) => `${h.ticker} ${totalValue > 0 ? ((h.marketValue / totalValue) * 100).toFixed(1) : 0}%`)
-    .join(", ");
+  // Biggest positions first, with each one's share of the portfolio
+  const weighted = [...holdings]
+    .sort((a, b) => b.marketValue - a.marketValue)
+    .map((h, i) => ({
+      ...h,
+      weight: totalValue > 0 ? (h.marketValue / totalValue) * 100 : 0,
+      color: SLICE_COLORS[i % SLICE_COLORS.length],
+    }));
+  const maxWeight = weighted.length ? weighted[0].weight : 0;
+  const allocationSummary = weighted.map((h) => `${h.ticker} ${h.weight.toFixed(1)}%`).join(", ");
+
+  const initials = (userName || "?").slice(0, 2).toUpperCase();
+  const showDashboard = !needsPortfolio && !loading && !loadError;
 
   const navLink =
-    "press flex items-center rounded-lg px-3 py-2.5 text-sm font-medium transition-colors " +
+    "press flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors " +
     "focus-visible:outline-2 focus-visible:outline-brand-500";
+
+  const deleteButton = (h: HoldingPerformance) => (
+    // Always visible on touch; on desktop it fades in on row hover or keyboard focus
+    <button
+      onClick={() => setDeleteTarget(h)}
+      aria-label={`Delete ${h.ticker}`}
+      className="press grid h-10 w-10 flex-shrink-0 place-items-center rounded-lg text-gray-400 hover:bg-loss-bg hover:text-loss focus-visible:outline-2 focus-visible:outline-loss [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
+    >
+      <TrashIcon size={17} />
+    </button>
+  );
+
+  const tickerBadge = (t: string) => (
+    <div
+      aria-hidden="true"
+      className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-xl bg-brand-50 text-[10px] font-bold tracking-tight text-brand-700"
+    >
+      {t.slice(0, 4)}
+    </div>
+  );
 
   return (
     <div className="min-h-dvh bg-canvas">
@@ -420,21 +465,6 @@ export default function Dashboard() {
         Skip to content
       </a>
 
-      {/* Mobile top bar */}
-      <header className="fixed inset-x-0 top-0 z-40 flex h-14 items-center justify-between border-b border-line bg-surface px-2 md:hidden">
-        <button
-          onClick={() => setSidebarOpen(true)}
-          aria-label="Open menu"
-          aria-expanded={sidebarOpen}
-          aria-controls="sidebar"
-          className="press grid h-11 w-11 place-items-center rounded-lg text-gray-600 hover:bg-brand-50 hover:text-brand-700"
-        >
-          <MenuIcon size={22} />
-        </button>
-        <div className="text-base font-semibold text-brand-700">WealthTrack</div>
-        <div className="w-11" aria-hidden="true" />
-      </header>
-
       {/* Mobile drawer overlay */}
       <div
         className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 md:hidden ${
@@ -444,30 +474,39 @@ export default function Dashboard() {
         aria-hidden="true"
       />
 
-      {/* Sidebar */}
+      {/* Sidebar (desktop) / account drawer (mobile) */}
       <aside
         id="sidebar"
-        className={`drawer fixed inset-y-0 left-0 z-50 flex w-[200px] flex-col border-r border-line bg-surface transition-transform duration-300 ease-[var(--ease-drawer)] md:translate-x-0 ${
+        className={`drawer fixed inset-y-0 left-0 z-50 flex w-[240px] flex-col border-r border-line bg-surface transition-transform duration-300 ease-[var(--ease-drawer)] md:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="px-5 py-6">
-          <div className="text-lg font-semibold text-brand-700">WealthTrack</div>
+        <div className="flex items-center gap-2.5 px-6 py-6">
+          <div className="grid h-8 w-8 place-items-center rounded-lg bg-brand-700 text-white" aria-hidden="true">
+            <TrendIcon size={18} />
+          </div>
+          <span className="text-[17px] font-bold tracking-tight text-gray-900">WealthTrack</span>
         </div>
 
-        <nav aria-label="Dashboard sections" className="flex-1 space-y-1 px-3">
-          <a href="#top" onClick={() => setSidebarOpen(false)} aria-current="page" className={`${navLink} bg-brand-50 text-brand-700`}>
-            Dashboard
+        <nav aria-label="Dashboard sections" className="flex-1 space-y-1 px-4">
+          <a href="#top" onClick={() => setSidebarOpen(false)} aria-current="page" className={`${navLink} bg-brand-50 font-semibold text-brand-700`}>
+            <GridIcon /> Dashboard
           </a>
           <a href="#holdings" onClick={() => setSidebarOpen(false)} className={`${navLink} text-gray-600 hover:bg-brand-50 hover:text-brand-700`}>
-            Holdings
+            <ListIcon /> Holdings
           </a>
           <a href="#insights" onClick={() => setSidebarOpen(false)} className={`${navLink} text-gray-600 hover:bg-brand-50 hover:text-brand-700`}>
-            AI insights
+            <SparklesIcon /> AI insights
           </a>
         </nav>
 
-        <div className="space-y-1 border-t border-line px-3 py-4">
+        <div className="border-t border-line px-4 py-4">
+          <div className="flex items-center gap-3 px-2 pb-3">
+            <div className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-700" aria-hidden="true">
+              {initials}
+            </div>
+            <span className="truncate text-sm font-semibold text-gray-900">{userName || "Your account"}</span>
+          </div>
           <button
             onClick={() => { setSidebarOpen(false); handleLogout(); }}
             className={`${navLink} w-full text-gray-600 hover:bg-brand-50 hover:text-brand-700`}
@@ -484,20 +523,42 @@ export default function Dashboard() {
       </aside>
 
       {/* Main content */}
-      <main id="main" className="px-4 pb-10 pt-20 sm:px-6 md:ml-[200px] md:p-8">
-        <div className="mx-auto max-w-5xl" id="top">
-          {/* Top bar */}
-          <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-xl font-semibold text-gray-900 text-balance">
-              {userName ? `Welcome back, ${userName}` : "Your portfolio"}
-            </h1>
-            {!needsPortfolio && !loading && !loadError && (
-              <button onClick={() => setShowModal(true)} className={primaryButton}>
-                <PlusIcon size={16} />
-                Add holding
-              </button>
+      <main id="main" className="px-4 pb-28 pt-5 sm:px-6 md:ml-[240px] md:px-10 md:pb-12 md:pt-8">
+        <div className="mx-auto max-w-6xl" id="top">
+          {/* Greeting */}
+          <header className="mb-6 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              {today && <p className="text-xs text-gray-600 md:text-sm">{today}</p>}
+              <h1 className="mt-0.5 truncate text-[22px] font-bold tracking-tight text-gray-900 md:text-[26px]">
+                {userName ? (
+                  <>
+                    <span className="md:hidden">Hi, {userName}</span>
+                    <span className="hidden md:inline">{greeting}, {userName}</span>
+                  </>
+                ) : (
+                  "Your portfolio"
+                )}
+              </h1>
+            </div>
+            {showDashboard && (
+              <div className="hidden md:block">
+                <button onClick={() => setShowModal(true)} className={`${primaryButton} min-h-11`}>
+                  <PlusIcon size={16} />
+                  Add holding
+                </button>
+              </div>
             )}
-          </div>
+            {/* Mobile: avatar opens the account drawer */}
+            <button
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open menu"
+              aria-expanded={sidebarOpen}
+              aria-controls="sidebar"
+              className="press grid h-11 w-11 flex-shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-bold text-brand-700 focus-visible:outline-2 focus-visible:outline-brand-500 md:hidden"
+            >
+              {userName ? initials : <MenuIcon size={20} />}
+            </button>
+          </header>
 
           {wakingUp && (
             <div role="status" className="mb-6 flex items-center gap-3 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-700">
@@ -543,55 +604,78 @@ export default function Dashboard() {
               </button>
             </form>
           ) : (
-            <>
-              {/* Headline value */}
-              <section aria-labelledby="total-label" className="mb-8">
-                <div id="total-label" className="mb-1 text-sm text-gray-600">Total portfolio value</div>
-                <div className="tabular mb-3 text-4xl font-semibold tracking-tight text-gray-900 sm:text-5xl">
-                  ${fmt(displayedTotalValue)}
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
+            <div className="space-y-4 md:space-y-6">
+              {/* Summary: blue hero card on phones, white strip on desktop */}
+              <section
+                aria-labelledby="total-label"
+                className="animate-fade-in-up flex flex-col gap-5 rounded-2xl bg-brand-700 p-6 text-white md:flex-row md:flex-wrap md:items-end md:gap-8 md:border md:border-line md:bg-surface md:p-7 md:text-gray-900"
+              >
+                <div className="md:flex-1">
+                  <p id="total-label" className="text-sm text-brand-200 md:font-medium md:text-gray-600">Total portfolio value</p>
+                  <p className="tabular mb-3 mt-1.5 text-[40px] font-bold leading-none tracking-tight md:text-5xl">
+                    ${fmt(displayedTotalValue)}
+                  </p>
                   <span
-                    className={`tabular inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ${
+                    className={`tabular inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-semibold ${
                       isUp ? "bg-gain-bg text-gain-strong" : "bg-loss-bg text-loss"
                     }`}
                   >
                     {isUp ? <ArrowUpIcon size={12} /> : <ArrowDownIcon size={12} />}
-                    <span className="sr-only">{isUp ? "Up" : "Down"}</span>${fmt(Math.abs(totalGain))}
+                    <span className="sr-only">{isUp ? "Up" : "Down"}</span>${fmt(Math.abs(totalGain))} · {signed(totalGainPercent)}
+                    <span className="hidden md:inline">&nbsp;all time</span>
                   </span>
-                  <span className="tabular text-sm text-gray-600">{signed(totalGainPercent)} all time</span>
                 </div>
+
+                <dl className="tabular grid grid-cols-2 border-t border-white/20 pt-4 md:flex md:flex-1 md:border-l md:border-t-0 md:border-line md:pt-0">
+                  <div className="md:flex-1 md:px-6">
+                    <dt className="text-xs text-brand-200 md:text-gray-600">Invested</dt>
+                    <dd className="mt-1 text-base font-semibold md:text-xl">${fmt(totalCost)}</dd>
+                  </div>
+                  <div className="md:hidden">
+                    <dt className="text-xs text-brand-200">Positions</dt>
+                    <dd className="mt-1 text-base font-semibold">{holdings.length}</dd>
+                  </div>
+                  {best && (
+                    <div className="hidden md:block md:flex-1 md:border-l md:border-line md:px-6">
+                      <dt className="text-xs text-gray-600">Best</dt>
+                      <dd className="mt-1 text-xl font-semibold">
+                        {best.ticker} <span className="text-sm text-gain">{signed(best.gainLossPercent)}</span>
+                      </dd>
+                    </div>
+                  )}
+                  {worst && worst !== best && (
+                    <div className="hidden md:block md:flex-1 md:border-l md:border-line md:px-6">
+                      <dt className="text-xs text-gray-600">Worst</dt>
+                      <dd className="mt-1 text-xl font-semibold">
+                        {worst.ticker}{" "}
+                        <span className={`text-sm ${worst.gainLossPercent < 0 ? "text-loss" : "text-gray-600"}`}>
+                          {signed(worst.gainLossPercent)}
+                        </span>
+                      </dd>
+                    </div>
+                  )}
+                </dl>
               </section>
 
-              {/* Stat cards */}
-              <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3 animate-fade-in-up">
-                <div className={`${card} p-4`}>
-                  <div className="mb-1 text-xs font-medium text-gray-600">Invested</div>
-                  <div className="tabular text-xl font-semibold text-gray-900">${fmt(totalCost)}</div>
-                </div>
-                <div className={`${card} p-4`}>
-                  <div className="mb-1 text-xs font-medium text-gray-600">Total gain</div>
-                  <div className={`tabular text-xl font-semibold ${isUp ? "text-gain" : "text-loss"}`}>
-                    {isUp ? "+" : "−"}${fmt(Math.abs(totalGain))}
-                  </div>
-                </div>
-                <div className={`${card} p-4`}>
-                  <div className="mb-1 text-xs font-medium text-gray-600">Holdings</div>
-                  <div className="tabular text-xl font-semibold text-gray-900">{holdings.length}</div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-                {/* Holdings list */}
+              <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+                {/* Holdings */}
                 <section
                   id="holdings"
                   aria-labelledby="holdings-title"
-                  className={`${card} p-5 lg:col-span-2 animate-fade-in-up`}
+                  className={`${card} animate-fade-in-up rounded-2xl lg:row-span-2 lg:self-start`}
                   style={{ animationDelay: "50ms" }}
                 >
-                  <h2 id="holdings-title" className="mb-2 text-sm font-semibold text-gray-900">Holdings</h2>
+                  <div className="flex items-center justify-between px-5 pb-2 pt-5 md:px-6">
+                    <h2 id="holdings-title" className="text-base font-semibold text-gray-900">Holdings</h2>
+                    {holdings.length > 0 && (
+                      <span className="text-sm text-gray-600">
+                        {holdings.length} {holdings.length === 1 ? "position" : "positions"}
+                      </span>
+                    )}
+                  </div>
+
                   {holdings.length === 0 ? (
-                    <div className="flex flex-col items-start gap-3 py-6">
+                    <div className="flex flex-col items-start gap-3 px-5 pb-6 pt-2 md:px-6">
                       <p className="text-sm text-gray-600">No holdings yet. Add your first stock to start tracking it.</p>
                       <button onClick={() => setShowModal(true)} className={primaryButton}>
                         <PlusIcon size={16} />
@@ -599,158 +683,180 @@ export default function Dashboard() {
                       </button>
                     </div>
                   ) : (
-                    <ul>
-                      {holdings.map((h) => (
-                        <li
-                          key={h.ticker}
-                          className="group flex items-center justify-between gap-3 border-b border-line/60 py-3 last:border-0"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-sm font-semibold text-gray-900">{h.ticker}</div>
-                            <div className="truncate text-xs text-gray-600" title={h.companyName}>{h.companyName}</div>
-                            <div className="tabular mt-0.5 truncate text-xs text-gray-500">
-                              {h.shares} {h.shares === 1 ? "share" : "shares"} · ${fmt(h.currentPrice)} each
+                    <>
+                      {/* Phones: compact list */}
+                      <ul className="tabular md:hidden">
+                        {weighted.map((h) => (
+                          <li key={h.ticker} className="group flex items-center gap-3 border-t border-line/60 px-5 py-3">
+                            {tickerBadge(h.ticker)}
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-[15px] font-semibold text-gray-900">{h.ticker}</div>
+                              <div className="truncate text-xs text-gray-600">
+                                {h.shares} {h.shares === 1 ? "share" : "shares"}
+                              </div>
                             </div>
-                          </div>
-                          <div className="flex flex-shrink-0 items-center gap-2">
                             <div className="text-right">
-                              <div className="tabular text-sm font-semibold text-gray-900">${fmt(h.marketValue)}</div>
-                              <div className={`tabular text-xs font-medium ${h.gainLoss >= 0 ? "text-gain" : "text-loss"}`}>
+                              <div className="text-[15px] font-semibold text-gray-900">${fmt(h.marketValue)}</div>
+                              <div className={`text-xs font-semibold ${h.gainLoss >= 0 ? "text-gain" : "text-loss"}`}>
                                 {signed(h.gainLossPercent)}
                               </div>
                             </div>
-                            {/* Always visible on touch; on desktop it fades in on row hover or keyboard focus */}
-                            <button
-                              onClick={() => setDeleteTarget(h)}
-                              aria-label={`Delete ${h.ticker}`}
-                              className="press grid h-10 w-10 place-items-center rounded-lg text-gray-400 hover:bg-loss-bg hover:text-loss focus-visible:outline-2 focus-visible:outline-loss [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
-                            >
-                              <TrashIcon size={17} />
-                            </button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
+                            {deleteButton(h)}
+                          </li>
+                        ))}
+                      </ul>
+
+                      {/* Desktop: table */}
+                      <div className="hidden overflow-x-auto md:block">
+                        <table className="tabular w-full min-w-[560px] text-sm">
+                          <thead>
+                            <tr className="text-left text-xs text-gray-600">
+                              <th scope="col" className="px-6 py-2.5 font-medium">Asset</th>
+                              <th scope="col" className="px-3 py-2.5 text-right font-medium">Shares</th>
+                              <th scope="col" className="px-3 py-2.5 text-right font-medium">Value</th>
+                              <th scope="col" className="px-3 py-2.5 text-right font-medium">Return</th>
+                              <th scope="col" className="px-3 py-2.5 font-medium">Weight</th>
+                              <th scope="col" className="w-14 py-2.5 pr-4"><span className="sr-only">Actions</span></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {weighted.map((h) => (
+                              <tr key={h.ticker} className="group border-t border-line/60 transition-colors hover:bg-canvas/60">
+                                <td className="px-6 py-3">
+                                  <div className="flex items-center gap-3">
+                                    {tickerBadge(h.ticker)}
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-gray-900">{h.ticker}</div>
+                                      <div className="max-w-[200px] truncate text-xs text-gray-600" title={h.companyName}>
+                                        {h.companyName}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-3 py-3 text-right text-gray-600">{h.shares}</td>
+                                <td className="px-3 py-3 text-right font-semibold text-gray-900">${fmt(h.marketValue)}</td>
+                                <td className={`px-3 py-3 text-right font-semibold ${h.gainLoss >= 0 ? "text-gain" : "text-loss"}`}>
+                                  {signed(h.gainLossPercent)}
+                                </td>
+                                <td className="px-3 py-3">
+                                  <div className="flex items-center gap-2">
+                                    <div className="h-1.5 w-16 flex-shrink-0 rounded-full bg-line/60" aria-hidden="true">
+                                      <div
+                                        className="h-1.5 rounded-full bg-brand-500"
+                                        style={{ width: `${maxWeight > 0 ? (h.weight / maxWeight) * 100 : 0}%` }}
+                                      />
+                                    </div>
+                                    <span className="w-11 text-xs text-gray-600">{h.weight.toFixed(1)}%</span>
+                                  </div>
+                                </td>
+                                <td className="py-3 pr-4">{deleteButton(h)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
                   )}
                 </section>
 
-                {/* Allocation chart */}
+                {/* Allocation */}
                 <section
                   aria-labelledby="allocation-title"
-                  className={`${card} p-5 animate-fade-in-up`}
+                  className={`${card} animate-fade-in-up rounded-2xl p-5 md:p-6`}
                   style={{ animationDelay: "90ms" }}
                 >
-                  <h2 id="allocation-title" className="mb-2 text-sm font-semibold text-gray-900">Allocation</h2>
-                  {holdings.length === 0 ? (
-                    <p className="py-6 text-sm text-gray-600">Add holdings to see how your money is split.</p>
+                  <h2 id="allocation-title" className="mb-4 text-base font-semibold text-gray-900">Allocation</h2>
+                  {weighted.length === 0 ? (
+                    <p className="text-sm text-gray-600">Add holdings to see how your money is split.</p>
                   ) : (
                     <>
-                      <div role="img" aria-label={`Portfolio allocation: ${allocationSummary}`}>
-                        <ResponsiveContainer width="100%" height={200}>
-                          <PieChart>
-                            <Pie
-                              data={holdings.map((h) => ({ name: h.ticker, value: h.marketValue }))}
-                              dataKey="value"
-                              nameKey="name"
-                              cx="50%"
-                              cy="50%"
-                              outerRadius={78}
-                              innerRadius={52}
-                              paddingAngle={2}
-                              stroke="none"
-                              isAnimationActive={false}
-                            >
-                              {holdings.map((_, i) => (
-                                <Cell key={i} fill={SLICE_COLORS[i % SLICE_COLORS.length]} />
-                              ))}
-                            </Pie>
-                            <Tooltip
-                              formatter={(value) => `$${fmt(Number(value))}`}
-                              contentStyle={{ borderRadius: 8, border: "1px solid #dce7f5", fontSize: 12 }}
-                            />
-                          </PieChart>
-                        </ResponsiveContainer>
+                      <div
+                        role="img"
+                        aria-label={`Portfolio allocation: ${allocationSummary}`}
+                        className="flex h-3 gap-0.5 overflow-hidden rounded-full"
+                      >
+                        {weighted.map((h) => (
+                          <div key={h.ticker} style={{ width: `${h.weight}%`, background: h.color }} />
+                        ))}
                       </div>
-                      <ul className="mt-3 space-y-1.5">
-                        {holdings.map((h, i) => (
-                          <li key={h.ticker} className="flex items-center gap-2 text-xs">
-                            <span
-                              aria-hidden="true"
-                              className="inline-block h-2.5 w-2.5 rounded-full"
-                              style={{ background: SLICE_COLORS[i % SLICE_COLORS.length] }}
-                            />
-                            <span className="font-medium text-gray-700">{h.ticker}</span>
-                            <span className="tabular ml-auto text-gray-600">
-                              {totalValue > 0 ? ((h.marketValue / totalValue) * 100).toFixed(1) : 0}%
-                            </span>
+                      <ul className="tabular mt-4 grid grid-cols-2 gap-x-5 gap-y-2.5 text-[13px]">
+                        {weighted.map((h) => (
+                          <li key={h.ticker} className="flex items-center gap-2">
+                            <span aria-hidden="true" className="h-2 w-2 flex-shrink-0 rounded-sm" style={{ background: h.color }} />
+                            <span className="font-medium text-gray-800">{h.ticker}</span>
+                            <span className="ml-auto text-gray-600">{h.weight.toFixed(1)}%</span>
                           </li>
                         ))}
                       </ul>
                     </>
                   )}
                 </section>
-              </div>
 
-              {/* AI insights + performers */}
-              <div id="insights" className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3 animate-fade-in-up" style={{ animationDelay: "130ms" }}>
-                <section aria-labelledby="insights-title" className={`${card} p-5 lg:col-span-2`}>
-                  <div className="mb-3 flex items-center gap-2">
-                    <h2 id="insights-title" className="text-sm font-semibold text-gray-900">AI insights</h2>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-700">
-                      <SparklesIcon size={12} />
-                      Generated by AI
-                    </span>
+                {/* AI insights */}
+                <section
+                  id="insights"
+                  aria-labelledby="insights-title"
+                  className="animate-fade-in-up flex flex-col gap-3 rounded-2xl bg-[#0f2a4a] p-5 text-[#e8f0fa] md:p-6"
+                  style={{ animationDelay: "130ms" }}
+                >
+                  <div className="flex items-center gap-2">
+                    <SparklesIcon size={16} className="text-brand-200" />
+                    <h2 id="insights-title" className="text-[15px] font-semibold">AI insights</h2>
+                    <span className="ml-auto text-[11px] text-[#a9c3e0]">Generated by AI</span>
                   </div>
                   {insightLoading ? (
-                    <InsightsSkeleton />
-                  ) : insight ? (
-                    <div className="rounded-lg border border-brand-200 bg-brand-50 p-4">
-                      <p className="whitespace-pre-line text-sm leading-relaxed text-gray-800">{insight}</p>
+                    <div className="space-y-2" role="status" aria-label="Generating insights">
+                      <div className="h-3 w-full animate-pulse rounded bg-white/10" />
+                      <div className="h-3 w-11/12 animate-pulse rounded bg-white/10" />
+                      <div className="h-3 w-3/4 animate-pulse rounded bg-white/10" />
                     </div>
+                  ) : insight ? (
+                    <p className="whitespace-pre-line text-sm leading-relaxed text-[#d4e2f2]">{insight}</p>
                   ) : (
-                    <p className="text-sm text-gray-600">
-                      Insights aren&apos;t available right now. They&apos;ll show up here once the analysis runs.
+                    <p className="text-sm leading-relaxed text-[#d4e2f2]">
+                      Insights aren&apos;t available right now. Try refreshing in a minute.
                     </p>
                   )}
-                </section>
-
-                <section aria-labelledby="performance-title" className={`${card} p-5`}>
-                  <h2 id="performance-title" className="mb-3 text-sm font-semibold text-gray-900">Performance</h2>
-                  {!best || !worst ? (
-                    <p className="text-sm text-gray-600">No data yet.</p>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="rounded-lg border border-gain-line bg-gain-bg p-3">
-                        <div className="mb-1 text-xs font-medium text-gain-strong">Top performer</div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-semibold text-gray-900">{best.ticker}</span>
-                          <span className="tabular text-sm font-semibold text-gain">{signed(best.gainLossPercent)}</span>
-                        </div>
-                      </div>
-                      {(() => {
-                        const isLoss = worst.gainLossPercent < 0;
-                        return (
-                          <div className={`rounded-lg border p-3 ${isLoss ? "border-loss-line bg-loss-bg" : "border-line bg-canvas"}`}>
-                            <div className={`mb-1 text-xs font-medium ${isLoss ? "text-loss" : "text-gray-600"}`}>
-                              {isLoss ? "Biggest loss" : "Lowest gain"}
-                            </div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-sm font-semibold text-gray-900">{worst.ticker}</span>
-                              <span className={`tabular text-sm font-semibold ${isLoss ? "text-loss" : "text-gray-700"}`}>
-                                {signed(worst.gainLossPercent)}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </div>
+                  {portfolioId !== null && (
+                    <button
+                      onClick={() => loadInsights(portfolioId)}
+                      disabled={insightLoading}
+                      className="press mt-1 inline-flex min-h-10 items-center gap-2 self-start rounded-lg border border-[#3a5a80] px-3.5 text-[13px] font-medium hover:bg-white/5 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-200"
+                    >
+                      <RefreshIcon size={14} />
+                      Refresh insights
+                    </button>
                   )}
                 </section>
               </div>
-            </>
+            </div>
           )}
         </div>
       </main>
+
+      {/* Mobile bottom tab bar */}
+      <nav
+        aria-label="Quick actions"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-start justify-around border-t border-line bg-surface px-3 pb-[max(env(safe-area-inset-bottom),12px)] pt-2 md:hidden"
+      >
+        <a href="#top" aria-current="page" className="press flex min-h-11 min-w-16 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-brand-700">
+          <GridIcon size={22} />
+          Home
+        </a>
+        {showDashboard && (
+          <button
+            onClick={() => setShowModal(true)}
+            aria-label="Add holding"
+            className="press -mt-7 grid h-14 w-14 place-items-center rounded-full border-4 border-canvas bg-brand-700 text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+          >
+            <PlusIcon size={22} />
+          </button>
+        )}
+        <a href="#insights" className="press flex min-h-11 min-w-16 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-gray-600">
+          <SparklesIcon size={22} />
+          Insights
+        </a>
+      </nav>
 
       {/* Add holding */}
       {showModal && (
